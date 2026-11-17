@@ -5,6 +5,24 @@ import { nearestSpot } from './courses';
 const CLIENT_ID = process.env.STRAVA_CLIENT_ID!;
 const CLIENT_SECRET = process.env.STRAVA_CLIENT_SECRET!;
 
+/**
+ * Strava IDs (activities, athletes) become 64-bit after June 1, 2027 — past
+ * what a JS number holds exactly, so plain JSON.parse would round them and
+ * imports would fetch or dedupe the wrong activity. Keep ID fields as the
+ * exact digits Strava sent, as strings. Postgres takes them as BIGINT as-is.
+ */
+const ID_KEYS = new Set(['id', 'owner_id', 'object_id']);
+
+export function parseStravaJson(text: string): any {
+  return (JSON.parse as any)(text, (key: string, value: unknown, context?: { source?: string }) =>
+    ID_KEYS.has(key) && typeof value === 'number' ? (context?.source ?? String(value)) : value
+  );
+}
+
+export async function stravaJson(res: Response): Promise<any> {
+  return parseStravaJson(await res.text());
+}
+
 const PADDLE_SPORTS = new Set([
   'StandUpPaddling', 'Canoeing', 'Kayaking', 'Rowing', 'Paddling',
 ]);
@@ -36,13 +54,13 @@ const MILE_M = 1609.344;
 
 interface StravaToken {
   name: string;
-  athlete_id: number;
+  athlete_id: string;
   access_token: string;
   refresh_token: string;
   expires_at: number;
 }
 
-async function getTokenByAthleteId(athleteId: number): Promise<StravaToken | null> {
+async function getTokenByAthleteId(athleteId: string): Promise<StravaToken | null> {
   const r = await pool.query('SELECT * FROM strava_tokens WHERE athlete_id = $1', [athleteId]);
   return r.rows[0] ?? null;
 }
@@ -59,7 +77,7 @@ async function refreshIfNeeded(token: StravaToken): Promise<StravaToken> {
       grant_type: 'refresh_token',
     }),
   });
-  const data = await res.json();
+  const data = await stravaJson(res);
   await pool.query(
     'UPDATE strava_tokens SET access_token=$1, refresh_token=$2, expires_at=$3 WHERE athlete_id=$4',
     [data.access_token, data.refresh_token, data.expires_at, token.athlete_id]
@@ -94,7 +112,7 @@ export async function backfillSplitsFromStrava(name: string): Promise<number> {
       { headers: { Authorization: `Bearer ${token.access_token}` } }
     );
     if (!res.ok) break;
-    const batch = await res.json();
+    const batch = await stravaJson(res);
     if (!Array.isArray(batch) || batch.length === 0) break;
     activities.push(...batch.filter(isPaddle));
     if (batch.length < 100) break;
@@ -122,7 +140,7 @@ export async function backfillSplitsFromStrava(name: string): Promise<number> {
       { headers: { Authorization: `Bearer ${token.access_token}` } }
     );
     if (!streamsRes.ok) continue;
-    const streams = await streamsRes.json();
+    const streams = await stravaJson(streamsRes);
 
     const distances: number[] = streams?.distance?.data ?? [];
     const times: number[] = streams?.time?.data ?? [];
@@ -156,13 +174,13 @@ export async function backfillSplitsFromStrava(name: string): Promise<number> {
 }
 
 /** Mile splits (seconds per mile) from a Strava activity's GPS streams, or null. */
-async function mileSplitsFor(activityId: number, accessToken: string): Promise<number[] | null> {
+async function mileSplitsFor(activityId: string, accessToken: string): Promise<number[] | null> {
   const res = await fetch(
     `https://www.strava.com/api/v3/activities/${activityId}/streams?keys=distance,time&key_by_type=true`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
   if (!res.ok) return null;
-  const streams = await res.json();
+  const streams = await stravaJson(res);
   const distances: number[] = streams?.distance?.data ?? [];
   const times: number[] = streams?.time?.data ?? [];
   if (distances.length <= 1 || times.length !== distances.length) return null;
@@ -187,7 +205,7 @@ async function mileSplitsFor(activityId: number, accessToken: string): Promise<n
  * If that entry has no mile splits, give it Strava's so they aren't lost.
  */
 async function giveSplitsToMatch(
-  name: string, date: string, activity: string, distance_m: number | null, activityId: number, accessToken: string
+  name: string, date: string, activity: string, distance_m: number | null, activityId: string, accessToken: string
 ) {
   if (activity !== 'paddle') return;
   const r = await pool.query(
@@ -212,7 +230,7 @@ async function stravaDayTotal(act: any, activity: string, accessToken: string): 
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
   if (!res.ok) return act.distance;
-  const list = await res.json();
+  const list = await stravaJson(res);
   if (!Array.isArray(list)) return act.distance;
   const same = list.filter((a: any) =>
     String(a.start_date_local).slice(0, 10) === day && isImported(a)
@@ -221,7 +239,7 @@ async function stravaDayTotal(act: any, activity: string, accessToken: string): 
   return same.reduce((sum: number, a: any) => sum + (a.distance ?? 0), 0);
 }
 
-export async function importStravaActivity(athleteId: number, activityId: number): Promise<'imported' | 'skipped' | 'duplicate'> {
+export async function importStravaActivity(athleteId: string, activityId: string): Promise<'imported' | 'skipped' | 'duplicate'> {
   let token = await getTokenByAthleteId(athleteId);
   if (!token) throw new Error(`No Strava token for athlete ${athleteId}`);
   token = await refreshIfNeeded(token);
@@ -230,7 +248,7 @@ export async function importStravaActivity(athleteId: number, activityId: number
     headers: { Authorization: `Bearer ${token.access_token}` },
   });
   if (!actRes.ok) throw new Error(`Strava API error: ${actRes.status}`);
-  const act = await actRes.json();
+  const act = await stravaJson(actRes);
 
   if (!isImported(act)) return 'skipped';
 
@@ -328,7 +346,7 @@ export async function importRecentFromStrava(name: string, sinceIso: string): Pr
       headers: { Authorization: `Bearer ${token.access_token}` },
     });
     if (!res.ok) break;
-    const batch = await res.json();
+    const batch = await stravaJson(res);
     if (!Array.isArray(batch) || batch.length === 0) break;
     acts.push(...batch);
     if (batch.length < 100) break;
@@ -372,7 +390,7 @@ export async function checkStravaAppStatus(): Promise<StravaAppStatus> {
     if (res.ok) return cache('ok');
     if (res.status === 401) return cache('ok'); // stale token, not an app-level problem
     if (res.status === 403) {
-      const body = await res.json().catch(() => null);
+      const body = await stravaJson(res).catch(() => null);
       const inactive = body?.errors?.some(
         (e: { resource?: string; code?: string }) => e.resource === 'Application' && e.code === 'Inactive'
       );
