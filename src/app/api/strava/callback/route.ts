@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pool, initSchema } from '@/lib/db';
-import { backfillSplitsFromStrava, importRecentFromStrava } from '@/lib/strava';
+import { backfillSplitsFromStrava, importRecentFromStrava, stravaJson } from '@/lib/strava';
 import { getPerson } from '@/lib/people';
 import { SEASONS } from '@/lib/seasons';
 import { sessionName, verifySession } from '@/lib/auth';
@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
     }),
   });
   if (!res.ok) return finish(req, 'failed');
-  const data = await res.json();
+  const data = await stravaJson(res);
 
   // One Strava account, one teammate: otherwise imports would land under the wrong name
   const other = await pool.query('SELECT name FROM strava_tokens WHERE athlete_id::text = $1 AND name != $2', [

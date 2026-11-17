@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { initSchema } from '@/lib/db';
-import { importStravaActivity } from '@/lib/strava';
+import { importStravaActivity, parseStravaJson } from '@/lib/strava';
 
 // Strava calls GET to verify the webhook subscription
 export async function GET(req: NextRequest) {
@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
 
 // Strava calls POST when a new activity is created
 export async function POST(req: NextRequest) {
-  const body = await req.json();
+  const body = parseStravaJson(await req.text());
 
   if (body.object_type === 'activity' && body.aspect_type === 'create') {
     // Fire-and-forget — respond immediately, Strava requires < 2s
