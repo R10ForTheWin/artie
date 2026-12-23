@@ -59,7 +59,22 @@ export async function replaceStravaCopy(newId: number, copy: StravaCopy | null) 
   await pool.query('DELETE FROM workouts WHERE id = $1', [copy.id]);
 }
 
-export async function initSchema() {
+// The setup below is ~60 statements. Running it on every request rewrote rows
+// constantly and drained Supabase's Disk IO budget, so it now runs once per
+// server start. A failed run is forgotten so the next request tries again.
+let schemaReady: Promise<void> | null = null;
+
+export function initSchema(): Promise<void> {
+  if (!schemaReady) {
+    schemaReady = runSchemaSetup().catch((err) => {
+      schemaReady = null;
+      throw err;
+    });
+  }
+  return schemaReady;
+}
+
+async function runSchemaSetup() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS workouts (
       id            SERIAL PRIMARY KEY,
@@ -112,10 +127,12 @@ export async function initSchema() {
     UPDATE races SET distance_m = 12874.8 WHERE LOWER(name) = 'the lifeguard lap' AND distance_m IS NULL;
 
     -- Next season is a placeholder: no results, and last season's sign-up links do not apply
-    UPDATE races SET results = NULL, paddleguru_url = NULL WHERE NOT details_confirmed;
+    UPDATE races SET results = NULL, paddleguru_url = NULL
+      WHERE NOT details_confirmed AND (results IS NOT NULL OR paddleguru_url IS NOT NULL);
 
     UPDATE races SET paddleguru_url = 'https://paddleguru.com/races/TheLifeguardLap2026'
-      WHERE LOWER(name) = 'the lifeguard lap' AND race_date < '2027-01-01';
+      WHERE LOWER(name) = 'the lifeguard lap' AND race_date < '2027-01-01'
+      AND paddleguru_url IS DISTINCT FROM 'https://paddleguru.com/races/TheLifeguardLap2026';
 
     UPDATE races SET paddleguru_url = 'https://paddleguru.com/races/Malibudownwinder2026'
       WHERE LOWER(name) = 'malibu downwinder' AND paddleguru_url IS NULL AND race_date < '2027-01-01';
@@ -205,7 +222,7 @@ export async function initSchema() {
     WHERE NOT EXISTS (SELECT 1 FROM races WHERE LOWER(name) = 'south bay paddle');
 
     UPDATE races SET race_date = '2026-06-20'
-    WHERE LOWER(name) = 'south bay paddle' AND race_date < '2027-01-01';
+    WHERE LOWER(name) = 'south bay paddle' AND race_date < '2027-01-01' AND race_date != '2026-06-20';
 
     INSERT INTO races (name, race_date, location, logo)
     SELECT 'R10 Paddleboard Race', '2026-06-06', null, '/logos/r10-race.jpg'
@@ -244,7 +261,9 @@ export async function initSchema() {
     WHERE NOT EXISTS (SELECT 1 FROM races WHERE LOWER(name) = 'the lifeguard lap');
 
     UPDATE races SET logo = '/logos/lifeguard-lap.png', race_date = '2026-04-11', location = 'Port San Luis, California'
-    WHERE LOWER(name) = 'the lifeguard lap' AND race_date < '2027-01-01';
+    WHERE LOWER(name) = 'the lifeguard lap' AND race_date < '2027-01-01'
+      AND (logo IS DISTINCT FROM '/logos/lifeguard-lap.png' OR race_date != '2026-04-11'
+           OR location IS DISTINCT FROM 'Port San Luis, California');
 
     INSERT INTO races (name, race_date, location, logo)
     SELECT 'El Morro Classic', '2026-05-30', null, '/logos/el-morro-classic.png'
@@ -275,12 +294,12 @@ export async function initSchema() {
     ON CONFLICT (name) DO NOTHING;
 
     -- Course records (UL Men Prone)
-    UPDATE races SET course_record = '4:54:45 (Jack Bark, 2024)' WHERE LOWER(name) = 'catalina classic';
-    UPDATE races SET course_record = '2:16:35 (Jack Bark, 2024)' WHERE LOWER(name) = 'south bay paddle';
-    UPDATE races SET course_record = '3:35:55 (Max First, 2013) — unofficial' WHERE LOWER(name) = 'rock 2 rock paddleboard race';
-    UPDATE races SET course_record = '1:20:50 (Jack Bark, 2025) — unofficial' WHERE LOWER(name) = 'malibu downwinder';
-    UPDATE races SET course_record = '1:50:18 (Lance Lerum, 2025) — unofficial' WHERE LOWER(name) = 'the loop';
-    UPDATE races SET course_record = '1:20:16 (Max First, 2018) — unofficial' WHERE LOWER(name) = 'r10 paddleboard race';
+    UPDATE races SET course_record = '4:54:45 (Jack Bark, 2024)' WHERE LOWER(name) = 'catalina classic' AND course_record IS DISTINCT FROM '4:54:45 (Jack Bark, 2024)';
+    UPDATE races SET course_record = '2:16:35 (Jack Bark, 2024)' WHERE LOWER(name) = 'south bay paddle' AND course_record IS DISTINCT FROM '2:16:35 (Jack Bark, 2024)';
+    UPDATE races SET course_record = '3:35:55 (Max First, 2013) — unofficial' WHERE LOWER(name) = 'rock 2 rock paddleboard race' AND course_record IS DISTINCT FROM '3:35:55 (Max First, 2013) — unofficial';
+    UPDATE races SET course_record = '1:20:50 (Jack Bark, 2025) — unofficial' WHERE LOWER(name) = 'malibu downwinder' AND course_record IS DISTINCT FROM '1:20:50 (Jack Bark, 2025) — unofficial';
+    UPDATE races SET course_record = '1:50:18 (Lance Lerum, 2025) — unofficial' WHERE LOWER(name) = 'the loop' AND course_record IS DISTINCT FROM '1:50:18 (Lance Lerum, 2025) — unofficial';
+    UPDATE races SET course_record = '1:20:16 (Max First, 2018) — unofficial' WHERE LOWER(name) = 'r10 paddleboard race' AND course_record IS DISTINCT FROM '1:20:16 (Max First, 2018) — unofficial';
 
     -- Remove old placeholder seeds — paddleguru sync handles these now
     DELETE FROM workouts WHERE file_name = 'manual-lifeguard-lap-2026';
@@ -310,6 +329,6 @@ export async function initSchema() {
     ON CONFLICT (name, workout_date) DO NOTHING;
 
     -- DJ practiced on Santa Cruz Classic day, not a race
-    UPDATE workouts SET is_race = false WHERE id = 130;
+    UPDATE workouts SET is_race = false WHERE id = 130 AND is_race IS DISTINCT FROM false;
   `);
 }
