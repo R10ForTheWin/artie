@@ -330,5 +330,28 @@ async function runSchemaSetup() {
 
     -- DJ practiced on Santa Cruz Classic day, not a race
     UPDATE workouts SET is_race = false WHERE id = 130 AND is_race IS DISTINCT FROM false;
+
+    -- Where someone usually paddles. A new paddle saved without a location
+    -- gets it, whichever path saved it (upload, screenshots, Strava, manual).
+    -- Races and race results keep their own. Swims are left alone.
+    ALTER TABLE people ADD COLUMN IF NOT EXISTS default_location TEXT;
+    UPDATE people SET default_location = 'Topaz' WHERE name = 'DJ' AND default_location IS NULL;
+
+    CREATE OR REPLACE FUNCTION fill_default_location() RETURNS trigger AS $fn$
+    BEGIN
+      IF (NEW.location IS NULL OR btrim(NEW.location) = '')
+         AND NEW.activity = 'paddle'
+         AND NEW.is_race IS NOT TRUE
+         AND NEW.source IS DISTINCT FROM 'paddleguru' THEN
+        SELECT default_location INTO NEW.location
+          FROM people WHERE LOWER(name) = LOWER(NEW.name);
+      END IF;
+      RETURN NEW;
+    END;
+    $fn$ LANGUAGE plpgsql;
+
+    DROP TRIGGER IF EXISTS workouts_default_location ON workouts;
+    CREATE TRIGGER workouts_default_location BEFORE INSERT ON workouts
+      FOR EACH ROW EXECUTE FUNCTION fill_default_location();
   `);
 }
