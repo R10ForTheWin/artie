@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { pool, initSchema } from '@/lib/db';
 import { formatPace, formatDate } from '@/lib/formatters';
 import StripeBar from '@/components/StripeBar';
+import { cookies } from 'next/headers';
+import { sessionName } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -92,6 +94,7 @@ function bestStretch(splits: number[], n: number): { start: number; total: numbe
 
 export default async function RecordsPage() {
   await initSchema();
+  const me = await sessionName({ cookies: await cookies() });
 
   // Paddles only: a swim's or a kayak import's miles aren't comparable
   const { rows } = await pool.query<SplitWorkout>(`
@@ -120,6 +123,26 @@ export default async function RecordsPage() {
     }
     return { n, top: bests.sort((a, b) => a.total_s - b.total_s).slice(0, 3) };
   });
+
+  // The signed-in paddler's own best at each distance. Only they see theirs.
+  const mine = me ? rows.filter((w) => w.name.toLowerCase() === me.toLowerCase()) : [];
+  const personalBests = me
+    ? STRETCHES.map((n) => {
+        let pb: Best | null = null;
+        for (const w of mine) {
+          const splits = w.mile_splits.map(Number).filter((s) => s > 0);
+          const b = bestStretch(splits, n);
+          if (b && (!pb || b.total < pb.total_s)) {
+            const of_miles = w.distance_m ? Math.max(Math.round(w.distance_m / 1609.344), splits.length) : splits.length;
+            pb = {
+              id: w.id, name: w.name, workout_date: w.workout_date, location: w.location,
+              start: b.start, total_s: b.total, of_miles, race_name: w.race_name,
+            };
+          }
+        }
+        return { n, pb };
+      })
+    : null;
 
   // Most miles in a calendar week (Mon–Sun) and month: each teammate's best
   // period once, so one big week can't take every medal
@@ -158,6 +181,43 @@ export default async function RecordsPage() {
           Be sure to upload .gpx files or screenshots of your splits so your records can be tracked. The web link alone
           has no split info.
         </p>
+
+        {personalBests && (
+          <div className="mt-8">
+            <h2 className="text-navy font-black uppercase tracking-widest text-sm mb-1 opacity-60">Your personal bests</h2>
+            <p className="text-navy opacity-40 text-xs mb-4">Only you can see these.</p>
+            <div className="grid grid-cols-3 gap-3">
+              {personalBests.map(({ n, pb }) =>
+                pb ? (
+                  <Link
+                    key={n}
+                    href={`/dashboard/workout/${pb.id}?mile=${pb.start}&span=${n}`}
+                    className="border-2 border-gold rounded-xl px-3 py-4 bg-white hover:bg-gold hover:bg-opacity-10 transition-colors text-center min-w-0"
+                  >
+                    <p className="text-navy font-black uppercase tracking-wider text-[11px] opacity-60">
+                      {n} mile{n > 1 ? 's' : ''}
+                    </p>
+                    <p className="text-gold font-black text-2xl tabular-nums mt-1">{clock(pb.total_s)}</p>
+                    {n > 1 && <p className="text-navy opacity-50 text-xs tabular-nums">{formatPace(pb.total_s / n)}</p>}
+                    <p className="text-navy opacity-40 text-[11px] mt-1 truncate">{formatDate(pb.workout_date)}</p>
+                    {pb.location && <p className="text-navy opacity-40 text-[11px] truncate">{pb.location}</p>}
+                    {pb.race_name && (
+                      <p className="text-gold font-black uppercase tracking-wider text-[10px] mt-1 truncate">Race</p>
+                    )}
+                  </Link>
+                ) : (
+                  <div key={n} className="border-2 border-navy border-opacity-20 rounded-xl px-3 py-4 text-center min-w-0">
+                    <p className="text-navy font-black uppercase tracking-wider text-[11px] opacity-60">
+                      {n} mile{n > 1 ? 's' : ''}
+                    </p>
+                    <p className="text-navy opacity-30 font-black text-2xl mt-1">—</p>
+                    <p className="text-navy opacity-40 text-[11px] mt-1">No splits yet</p>
+                  </div>
+                )
+              )}
+            </div>
+          </div>
+        )}
 
         {boards.map(({ n, top }) => (
           <div key={n} className="mt-8">
