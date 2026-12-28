@@ -25,7 +25,7 @@ export const SEASONS: Season[] = [
     end: '2027-08-31',
     showSwims: true,
     // Add teammates here as they join the season
-    members: ['DJ', 'Zach', 'Dallas'],
+    members: ['DJ', 'Zach', 'Dallas', 'Andy'],
   },
   { label: '2025/2026 Season', start: '2025-09-01', end: '2026-08-31', showSwims: false },
 ];
