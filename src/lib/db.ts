@@ -21,7 +21,7 @@ export async function isCrossSourceDuplicate(name: string, date: string, distanc
   const r = await pool.query(
     `SELECT id FROM workouts
      WHERE name = $1 AND LEFT(workout_date, 10) = LEFT($2, 10) AND distance_m IS NOT NULL
-       AND (source IS NULL OR source != 'paddleguru')
+       AND (source IS NULL OR source NOT IN ('paddleguru', 'shared'))
        AND ABS(distance_m - $3) / GREATEST(distance_m, $3) < 0.05
        AND id != $4`,
     [name, date, distance_m, exceptId ?? -1]
@@ -353,5 +353,29 @@ async function runSchemaSetup() {
     DROP TRIGGER IF EXISTS workouts_default_location ON workouts;
     CREATE TRIGGER workouts_default_location BEFORE INSERT ON workouts
       FOR EACH ROW EXECUTE FUNCTION fill_default_location();
+
+    -- Stand-ins: a session copied onto a teammate's log (source 'shared') until
+    -- they log it themselves. Duplicate checks ignore them, and when that
+    -- person's own entry for the same day and kind comes in within 10% of the
+    -- distance (ocean swim GPS wanders), the stand-in is dropped.
+    CREATE OR REPLACE FUNCTION drop_replaced_stand_ins() RETURNS trigger AS $fn$
+    BEGIN
+      IF NEW.source IS DISTINCT FROM 'shared' AND NEW.source IS DISTINCT FROM 'paddleguru'
+         AND NEW.distance_m IS NOT NULL THEN
+        DELETE FROM workouts
+         WHERE source = 'shared' AND id <> NEW.id
+           AND LOWER(name) = LOWER(NEW.name)
+           AND LEFT(workout_date, 10) = LEFT(NEW.workout_date, 10)
+           AND activity IS NOT DISTINCT FROM NEW.activity
+           AND distance_m IS NOT NULL
+           AND ABS(distance_m - NEW.distance_m) / GREATEST(distance_m, NEW.distance_m) < 0.10;
+      END IF;
+      RETURN NULL;
+    END;
+    $fn$ LANGUAGE plpgsql;
+
+    DROP TRIGGER IF EXISTS workouts_drop_stand_ins ON workouts;
+    CREATE TRIGGER workouts_drop_stand_ins AFTER INSERT ON workouts
+      FOR EACH ROW EXECUTE FUNCTION drop_replaced_stand_ins();
   `);
 }

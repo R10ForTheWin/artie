@@ -211,7 +211,7 @@ async function giveSplitsToMatch(
   const r = await pool.query(
     `SELECT id FROM workouts
      WHERE name = $1 AND LEFT(workout_date, 10) = $2 AND (activity = 'paddle' OR activity IS NULL)
-       AND mile_splits IS NULL AND (source IS NULL OR source != 'paddleguru')
+       AND mile_splits IS NULL AND (source IS NULL OR source NOT IN ('paddleguru', 'shared'))
        AND (distance_m IS NULL OR $3::real IS NULL OR ABS(distance_m - $3) / GREATEST(distance_m, $3) < 0.2)
      ORDER BY ABS(COALESCE(distance_m, 0) - COALESCE($3::real, 0)) LIMIT 1`,
     [name, date, distance_m]
@@ -276,7 +276,7 @@ export async function importStravaActivity(athleteId: string, activityId: string
   const sameDay = await pool.query(
     `SELECT id FROM workouts
      WHERE name = $1 AND LEFT(workout_date, 10) = $2 AND ${sameKind}
-       AND (source IS NULL OR source != 'paddleguru')
+       AND (source IS NULL OR source NOT IN ('paddleguru', 'shared'))
        AND (distance_m IS NULL OR $3::real IS NULL
             OR ABS(distance_m - $3) / GREATEST(distance_m, $3) < 0.2)
      LIMIT 1`,
@@ -294,7 +294,8 @@ export async function importStravaActivity(athleteId: string, activityId: string
     const others = await pool.query(
       `SELECT distance_m FROM workouts
        WHERE name = $1 AND LEFT(workout_date, 10) = $2 AND ${sameKind}
-         AND file_name NOT LIKE 'strava-%' AND distance_m IS NOT NULL`,
+         AND file_name NOT LIKE 'strava-%' AND distance_m IS NOT NULL
+         AND source IS DISTINCT FROM 'shared'`,
       [token.name, workout_date]
     );
     if (others.rows.length > 0) {

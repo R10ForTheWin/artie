@@ -68,7 +68,7 @@ export async function findExisting(name: string, fileName: string | null, date: 
     const r = await pool.query(
       `SELECT id FROM workouts
        WHERE name = $1 AND LEFT(workout_date, 10) = $2 AND distance_m IS NOT NULL
-         AND (source IS NULL OR source != 'paddleguru')
+         AND (source IS NULL OR source NOT IN ('paddleguru', 'shared'))
          AND ABS(distance_m - $3) / GREATEST(distance_m, $3) < 0.05
        ORDER BY id LIMIT 1`,
       [name, date, distance_m]

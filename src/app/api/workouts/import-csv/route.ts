@@ -43,7 +43,8 @@ export async function POST(req: NextRequest) {
     // One query for every date in the file, rather than a round trip per row
     const dates = [...new Set(rows.map((r) => r.workout_date))];
     const { rows: existing } = await pool.query(
-      'SELECT workout_date, file_name FROM workouts WHERE name = $1 AND workout_date = ANY($2)',
+      `SELECT workout_date, file_name FROM workouts
+       WHERE name = $1 AND workout_date = ANY($2) AND source IS DISTINCT FROM 'shared'`,
       [name, dates]
     );
     const takenDates = new Set(existing.map((e: { workout_date: string }) => e.workout_date));
