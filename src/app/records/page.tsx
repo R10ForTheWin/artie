@@ -74,11 +74,17 @@ function periodLabel(key: 'week' | 'month', period: string): string {
 }
 
 /** The fastest run of `n` back-to-back miles in one workout. */
+// No one paddles a mile in under 5:00. A split that fast is a GPS dropout
+// catching up (Brent's 2:34 on 2026-11-26), so no stretch may include one.
+const FASTEST_REAL_MILE_S = 300;
+
 function bestStretch(splits: number[], n: number): { start: number; total: number } | null {
   if (splits.length < n) return null;
   let best: { start: number; total: number } | null = null;
   for (let i = 0; i + n <= splits.length; i++) {
-    const total = splits.slice(i, i + n).reduce((a, b) => a + b, 0);
+    const stretch = splits.slice(i, i + n);
+    if (stretch.some((s) => s < FASTEST_REAL_MILE_S)) continue;
+    const total = stretch.reduce((a, b) => a + b, 0);
     if (!best || total < best.total) best = { start: i + 1, total };
   }
   return best;
