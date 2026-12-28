@@ -3,7 +3,7 @@
 import { Fragment, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatDate, formatActivityDistance, formatPace } from '@/lib/formatters';
-import { ACTIVITY_COLORS, ACTIVITY_LABELS, type Activity } from '@/lib/activity';
+import { ACTIVITY_COLORS, ACTIVITY_LABELS, OCEAN_SWIM_COLOR, type Activity } from '@/lib/activity';
 
 interface Workout {
   id: number;
@@ -173,7 +173,8 @@ export default function WorkoutTable({ workouts, raceDates = new Set(), showHint
                           <span className="flex items-center gap-1.5">
                             <span
                               className="w-2 h-2 rounded-full shrink-0"
-                              style={{ background: ACTIVITY_COLORS[w.activity ?? 'paddle'] }}
+                              // Matches the chart: paddle orange, ocean swim navy, other swims sky
+                              style={{ background: w.activity === 'swim' && w.ocean ? OCEAN_SWIM_COLOR : ACTIVITY_COLORS[w.activity ?? 'paddle'] }}
                             />
                             <span className="text-navy opacity-70 text-xs">
                               {w.activity === 'swim' && w.ocean ? 'Ocean swim' : ACTIVITY_LABELS[w.activity ?? 'paddle']}
