@@ -367,6 +367,8 @@ async function runSchemaSetup() {
            AND LOWER(name) = LOWER(NEW.name)
            AND LEFT(workout_date, 10) = LEFT(NEW.workout_date, 10)
            AND activity IS NOT DISTINCT FROM NEW.activity
+           -- a pool swim never stands in for an ocean swim, or the reverse
+           AND NOT (ocean IS NOT NULL AND NEW.ocean IS NOT NULL AND ocean <> NEW.ocean)
            AND distance_m IS NOT NULL
            AND ABS(distance_m - NEW.distance_m) / GREATEST(distance_m, NEW.distance_m) < 0.10;
       END IF;
