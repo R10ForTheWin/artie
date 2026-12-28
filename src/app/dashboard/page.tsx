@@ -25,6 +25,7 @@ interface Workout {
   is_race: boolean | null;
   activity: Activity;
   hide_from_chart: boolean;
+  ocean: boolean | null;
 }
 
 export default async function DashboardPage() {
@@ -57,6 +58,7 @@ export default async function DashboardPage() {
     const roster: string[] = [...members, ...activeJoiners];
     const mileageMap = Object.fromEntries(roster.map((t) => [t, 0]));
     const swimMap = Object.fromEntries(roster.map((t) => [t, 0]));
+    const oceanMap = Object.fromEntries(roster.map((t) => [t, 0]));
     const lastDateMap = Object.fromEntries(roster.map((t) => [t, '']));
 
     for (const w of workouts) {
@@ -64,6 +66,7 @@ export default async function DashboardPage() {
       if (w.workout_date < season.start || w.workout_date > season.end) continue;
       const bucket = w.activity === 'swim' ? swimMap : mileageMap;
       bucket[w.name] += formatDistanceMiles(w.distance_m);
+      if (w.activity === 'swim' && w.ocean) oceanMap[w.name] += formatDistanceMiles(w.distance_m);
       if (w.workout_date > lastDateMap[w.name]) lastDateMap[w.name] = w.workout_date;
     }
 
@@ -72,11 +75,12 @@ export default async function DashboardPage() {
         name,
         miles: parseFloat(mileageMap[name].toFixed(2)),
         swimMiles: parseFloat(swimMap[name].toFixed(2)),
+        oceanSwimMiles: parseFloat(oceanMap[name].toFixed(2)),
         lastDate: lastDateMap[name],
         order: i,
       }))
       .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || a.order - b.order)
-      .map(({ name, miles, swimMiles }) => ({ name, miles, swimMiles }));
+      .map(({ name, miles, swimMiles, oceanSwimMiles }) => ({ name, miles, swimMiles, oceanSwimMiles }));
 
     // Paddle-only total, so the headline number stays comparable season to season
     const paddleMiles = Object.values(mileageMap).reduce((a, b) => a + b, 0);

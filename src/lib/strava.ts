@@ -309,8 +309,8 @@ export async function importStravaActivity(athleteId: string, activityId: string
   const mile_splits = await mileSplitsFor(activityId, token.access_token);
 
   await pool.query(
-    `INSERT INTO workouts (name, file_name, file_type, workout_date, duration_s, distance_m, avg_speed_ms, max_speed_ms, avg_hr, max_hr, calories, mile_splits, activity, location)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+    `INSERT INTO workouts (name, file_name, file_type, workout_date, duration_s, distance_m, avg_speed_ms, max_speed_ms, avg_hr, max_hr, calories, mile_splits, activity, location, ocean)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     [
       token.name,
       `strava-${activityId}`,
@@ -326,6 +326,12 @@ export async function importStravaActivity(athleteId: string, activityId: string
       mile_splits ? JSON.stringify(mile_splits) : null,
       activity,
       activity === 'paddle' ? nearestSpot(act.start_latlng) : null,
+      // Strava calls pool and open water both "Swim". GPS means open water, an
+      // indoor flag means pool; a watch can skip GPS in the ocean too, so
+      // anything else stays unknown until someone adds a location.
+      activity !== 'swim' ? null
+        : Array.isArray(act.start_latlng) && act.start_latlng.length === 2 ? true
+        : act.trainer ? false : null,
     ]
   );
 

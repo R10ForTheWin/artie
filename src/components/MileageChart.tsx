@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LabelList } from 'recharts';
-import { ACTIVITY_COLORS, ACTIVITY_LABELS } from '@/lib/activity';
+import { ACTIVITY_COLORS, ACTIVITY_LABELS, OCEAN_SWIM_COLOR } from '@/lib/activity';
 
 interface Props {
-  data: { name: string; miles: number; swimMiles: number }[];
+  /** swimMiles is every swim; oceanSwimMiles is the ocean part of it. */
+  data: { name: string; miles: number; swimMiles: number; oceanSwimMiles: number }[];
   title: string;
   subtitle?: string;
   /** Swim tracking started with the 2027 season; earlier seasons show paddle only. */
@@ -14,9 +15,13 @@ interface Props {
   defaultOpen?: boolean;
 }
 
-const PADDLE = { key: 'miles', activity: 'paddle' as const };
-const SWIMS = [
-  { key: 'swimMiles', activity: 'swim' as const },
+// One line per activity. The swim line is two segments: ocean first, nearest
+// the axis, then every other swim (pool or unknown) continuing after it.
+type Segment = { key: 'miles' | 'oceanSwimMiles' | 'otherSwimMiles'; name: string; color: string; stack: string; last: boolean };
+const PADDLE: Segment = { key: 'miles', name: ACTIVITY_LABELS.paddle, color: ACTIVITY_COLORS.paddle, stack: 'paddle', last: true };
+const SWIMS: Segment[] = [
+  { key: 'oceanSwimMiles', name: 'Ocean swim', color: OCEAN_SWIM_COLOR, stack: 'swim', last: false },
+  { key: 'otherSwimMiles', name: ACTIVITY_LABELS.swim, color: ACTIVITY_COLORS.swim, stack: 'swim', last: true },
 ];
 
 export default function MileageChart({ data, title, subtitle, showSwims = false, defaultOpen = true }: Props) {
@@ -26,7 +31,12 @@ export default function MileageChart({ data, title, subtitle, showSwims = false,
   // so a bigger crew makes the chart taller instead of crushing names together.
   const shownTotal = (d: Props['data'][number]) => d.miles + (showSwims ? d.swimMiles : 0);
   const chartData = data
-    .map((d, i) => ({ ...d, order: i, label: d.name.length > 10 ? d.name.slice(0, 10) : d.name }))
+    .map((d, i) => ({
+      ...d,
+      otherSwimMiles: Math.max(0, d.swimMiles - d.oceanSwimMiles),
+      order: i,
+      label: d.name.length > 10 ? d.name.slice(0, 10) : d.name,
+    }))
     .sort((a, b) => shownTotal(b) - shownTotal(a) || a.order - b.order);
   const rowHeight = showSwims ? 46 : 30;
   const chartHeight = chartData.length * rowHeight + 32;
@@ -59,10 +69,10 @@ export default function MileageChart({ data, title, subtitle, showSwims = false,
           overlaps the plot when it wraps on a narrow screen. */}
       {showSwims && !isEmpty && (
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 mb-4">
-          {series.map(({ activity }) => (
-            <span key={activity} className="flex items-center gap-1.5 text-navy font-black uppercase tracking-wider text-[11px]">
-              <span className="w-3 h-3 rounded-sm shrink-0" style={{ background: ACTIVITY_COLORS[activity] }} />
-              {ACTIVITY_LABELS[activity]}
+          {series.map(({ key, name, color }) => (
+            <span key={key} className="flex items-center gap-1.5 text-navy font-black uppercase tracking-wider text-[11px]">
+              <span className="w-3 h-3 rounded-sm shrink-0" style={{ background: color }} />
+              {name}
             </span>
           ))}
         </div>
@@ -105,20 +115,25 @@ export default function MileageChart({ data, title, subtitle, showSwims = false,
                 seriesName,
               ]}
             />
-            {series.map(({ key, activity }) => (
+            {series.map(({ key, name, color, stack, last }) => (
               <Bar
                 key={key}
                 dataKey={key}
-                name={ACTIVITY_LABELS[activity]}
-                fill={ACTIVITY_COLORS[activity]}
-                radius={[0, 4, 4, 0]}
+                name={name}
+                fill={color}
+                stackId={stack}
+                // Only the end of a line gets the rounded cap
+                radius={last ? [0, 4, 4, 0] : 0}
               >
-                <LabelList
-                  dataKey={key}
-                  position="right"
-                  formatter={(v: unknown) => (typeof v === 'number' && v > 0 ? v.toFixed(1) : '')}
-                  style={{ fill: '#1B2A4A', fontSize: 10, fontWeight: 700, opacity: 0.7 }}
-                />
+                {/* One number per line, at its end: the swim total, not each segment */}
+                {last && (
+                  <LabelList
+                    dataKey={stack === 'swim' ? 'swimMiles' : key}
+                    position="right"
+                    formatter={(v: unknown) => (typeof v === 'number' && v > 0 ? v.toFixed(1) : '')}
+                    style={{ fill: '#1B2A4A', fontSize: 10, fontWeight: 700, opacity: 0.7 }}
+                  />
+                )}
               </Bar>
             ))}
           </BarChart>

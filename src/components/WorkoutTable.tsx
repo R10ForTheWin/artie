@@ -18,6 +18,7 @@ interface Workout {
   file_type: string;
   is_race: boolean | null;
   activity: Activity;
+  ocean?: boolean | null;
 }
 
 const STRAVA_SPORT_LABELS: Record<string, string> = {
@@ -175,7 +176,7 @@ export default function WorkoutTable({ workouts, raceDates = new Set(), showHint
                               style={{ background: ACTIVITY_COLORS[w.activity ?? 'paddle'] }}
                             />
                             <span className="text-navy opacity-70 text-xs">
-                              {ACTIVITY_LABELS[w.activity ?? 'paddle']}
+                              {w.activity === 'swim' && w.ocean ? 'Ocean swim' : ACTIVITY_LABELS[w.activity ?? 'paddle']}
                             </span>
                           </span>
                         </td>

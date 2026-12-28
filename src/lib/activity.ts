@@ -10,9 +10,12 @@ export const ACTIVITY_LABELS: Record<Activity, string> = {
 
 /** Chart/legend colours, drawn from the theme palette. */
 export const ACTIVITY_COLORS: Record<Activity, string> = {
-  paddle: '#1B2A4A', // navy
+  paddle: '#C4532A', // terracotta, same as the Strava button
   swim: '#5B8DB8', // sky
 };
+
+/** Ocean swims sit inside the swim bar, darker, nearest the axis. */
+export const OCEAN_SWIM_COLOR = '#1B2A4A'; // navy
 
 /**
  * Maps a sport name from Strava (`sport_type`), Garmin, or a FIT file onto our

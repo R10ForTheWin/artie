@@ -374,6 +374,33 @@ async function runSchemaSetup() {
     END;
     $fn$ LANGUAGE plpgsql;
 
+    -- Ocean or pool. Swims stay one activity (same colour, same chart bar);
+    -- this only labels the list. NULL means unknown and reads as plain Swim.
+    -- Ocean when: a Garmin open water file, Strava GPS (pool swims have none,
+    -- set on import), or a location like a beach. Reggie's are pool swims.
+    ALTER TABLE workouts ADD COLUMN IF NOT EXISTS ocean BOOLEAN;
+    CREATE OR REPLACE FUNCTION fill_ocean() RETURNS trigger AS $fn$
+    BEGIN
+      IF NEW.activity = 'swim' AND NEW.ocean IS NULL THEN
+        -- Reggie only ever logs pool practice, whatever else the row says
+        IF NEW.source = 'reggie' OR NEW.file_type ILIKE '%pool%' THEN
+          NEW.ocean := false;
+        ELSIF NEW.file_type ILIKE '%open water%' OR btrim(COALESCE(NEW.location, '')) <> '' THEN
+          NEW.ocean := true;
+        END IF;
+      END IF;
+      RETURN NEW;
+    END;
+    $fn$ LANGUAGE plpgsql;
+    DROP TRIGGER IF EXISTS workouts_ocean ON workouts;
+    CREATE TRIGGER workouts_ocean BEFORE INSERT OR UPDATE OF location, file_type, activity ON workouts
+      FOR EACH ROW EXECUTE FUNCTION fill_ocean();
+    UPDATE workouts SET ocean = false
+      WHERE activity = 'swim' AND ocean IS NULL AND (source = 'reggie' OR file_type ILIKE '%pool%');
+    UPDATE workouts SET ocean = true
+      WHERE activity = 'swim' AND ocean IS NULL
+        AND (file_type ILIKE '%open water%' OR btrim(COALESCE(location, '')) <> '');
+
     DROP TRIGGER IF EXISTS workouts_drop_stand_ins ON workouts;
     CREATE TRIGGER workouts_drop_stand_ins AFTER INSERT ON workouts
       FOR EACH ROW EXECUTE FUNCTION drop_replaced_stand_ins();
