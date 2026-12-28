@@ -21,7 +21,7 @@ type Segment = { key: 'miles' | 'oceanSwimMiles' | 'otherSwimMiles'; name: strin
 const PADDLE: Segment = { key: 'miles', name: ACTIVITY_LABELS.paddle, color: ACTIVITY_COLORS.paddle, stack: 'paddle', last: true };
 const SWIMS: Segment[] = [
   { key: 'oceanSwimMiles', name: 'Ocean swim', color: OCEAN_SWIM_COLOR, stack: 'swim', last: false },
-  { key: 'otherSwimMiles', name: ACTIVITY_LABELS.swim, color: ACTIVITY_COLORS.swim, stack: 'swim', last: true },
+  { key: 'otherSwimMiles', name: 'Pool swim', color: ACTIVITY_COLORS.swim, stack: 'swim', last: true },
 ];
 
 export default function MileageChart({ data, title, subtitle, showSwims = false, defaultOpen = true }: Props) {

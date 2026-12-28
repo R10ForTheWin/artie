@@ -177,7 +177,9 @@ export default function WorkoutTable({ workouts, raceDates = new Set(), showHint
                               style={{ background: w.activity === 'swim' && w.ocean ? OCEAN_SWIM_COLOR : ACTIVITY_COLORS[w.activity ?? 'paddle'] }}
                             />
                             <span className="text-navy opacity-70 text-xs">
-                              {w.activity === 'swim' && w.ocean ? 'Ocean swim' : ACTIVITY_LABELS[w.activity ?? 'paddle']}
+                              {w.activity === 'swim' && w.ocean ? 'Ocean swim'
+                                : w.activity === 'swim' && w.ocean === false ? 'Pool swim'
+                                : ACTIVITY_LABELS[w.activity ?? 'paddle']}
                             </span>
                           </span>
                         </td>
