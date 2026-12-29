@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { Pool } from 'pg';
 
 export const pool = new Pool({
@@ -74,8 +75,26 @@ export function initSchema(): Promise<void> {
   return schemaReady;
 }
 
+// Artie sleeps when idle, so a "server start" happens on every wake-up. The
+// setup's fingerprint is stored after a run, and a start whose setup matches
+// skips it, so it really runs once per change to SETUP_SQL (that is, per deploy).
 async function runSchemaSetup() {
-  await pool.query(`
+  // A results resync can bring back the wrong Matt (Matt Walls) for Malibu, so
+  // this cleanup stays on every start. It writes nothing when there is no row.
+  const keepClean = `DELETE FROM workouts WHERE name = 'Matt' AND source = 'paddleguru' AND workout_date = '2026-04-25'`;
+  const fingerprint = createHash('sha256').update(SETUP_SQL).digest('hex');
+  await pool.query(`CREATE TABLE IF NOT EXISTS schema_setup (fingerprint TEXT PRIMARY KEY, ran_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+  const done = await pool.query('SELECT 1 FROM schema_setup WHERE fingerprint = $1', [fingerprint]);
+  if (done.rowCount) {
+    await pool.query(keepClean).catch(() => {}); // workouts may not exist on a fresh preview schema
+    return;
+  }
+  await pool.query(SETUP_SQL);
+  await pool.query('DELETE FROM schema_setup');
+  await pool.query('INSERT INTO schema_setup (fingerprint) VALUES ($1)', [fingerprint]);
+}
+
+const SETUP_SQL = `
     CREATE TABLE IF NOT EXISTS workouts (
       id            SERIAL PRIMARY KEY,
       name          TEXT    NOT NULL,
@@ -406,5 +425,4 @@ async function runSchemaSetup() {
     DROP TRIGGER IF EXISTS workouts_drop_stand_ins ON workouts;
     CREATE TRIGGER workouts_drop_stand_ins AFTER INSERT ON workouts
       FOR EACH ROW EXECUTE FUNCTION drop_replaced_stand_ins();
-  `);
-}
+`;
