@@ -1,6 +1,7 @@
 import { pool, isCrossSourceDuplicate } from './db';
 import { classifyActivity } from './activity';
 import { nearestSpot } from './courses';
+import { HUNDRED_YD_M } from './formatters';
 
 const CLIENT_ID = process.env.STRAVA_CLIENT_ID!;
 const CLIENT_SECRET = process.env.STRAVA_CLIENT_SECRET!;
@@ -173,31 +174,87 @@ export async function backfillSplitsFromStrava(name: string): Promise<number> {
   return backfilled;
 }
 
-/** Mile splits (seconds per mile) from a Strava activity's GPS streams, or null. */
-async function mileSplitsFor(activityId: string, accessToken: string): Promise<number[] | null> {
+type Streams = { distances: number[]; times: number[] };
+
+/** Distance and time streams for a Strava activity, or null. 'gone' = Strava says it is not there. */
+async function streamsFor(activityId: string, accessToken: string): Promise<Streams | null | 'gone'> {
   const res = await fetch(
     `https://www.strava.com/api/v3/activities/${activityId}/streams?keys=distance,time&key_by_type=true`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
+  if (res.status === 404) return 'gone';
   if (!res.ok) return null;
   const streams = await stravaJson(res);
   const distances: number[] = streams?.distance?.data ?? [];
   const times: number[] = streams?.time?.data ?? [];
-  if (distances.length <= 1 || times.length !== distances.length) return null;
+  if (distances.length <= 1 || times.length !== distances.length) return { distances: [], times: [] };
+  return { distances, times };
+}
+
+/** Seconds for each whole `segM` metres, read off the streams. */
+function splitsFromStreams({ distances, times }: Streams, segM: number): number[] {
   const splits: number[] = [];
-  let mileCount = 1;
-  let lastMileTime = 0;
+  let count = 1;
+  let lastTime = 0;
   for (let i = 1; i < distances.length; i++) {
-    while (distances[i] >= mileCount * MILE_M) {
+    while (distances[i] >= count * segM) {
       const d0 = distances[i - 1], d1 = distances[i];
       const t0 = times[i - 1], t1 = times[i];
-      const crossingTime = t0 + ((mileCount * MILE_M - d0) / (d1 - d0)) * (t1 - t0);
-      splits.push(Math.round(crossingTime - lastMileTime));
-      lastMileTime = crossingTime;
-      mileCount++;
+      const crossingTime = t0 + ((count * segM - d0) / (d1 - d0)) * (t1 - t0);
+      splits.push(Math.round(crossingTime - lastTime));
+      lastTime = crossingTime;
+      count++;
     }
   }
+  return splits;
+}
+
+/** Mile splits (seconds per mile) from a Strava activity's GPS streams, or null. */
+async function mileSplitsFor(activityId: string, accessToken: string): Promise<number[] | null> {
+  const streams = await streamsFor(activityId, accessToken);
+  if (!streams || streams === 'gone') return null;
+  const splits = splitsFromStreams(streams, MILE_M);
   return splits.length > 0 ? splits : null;
+}
+
+/**
+ * Swims imported from Strava before 100 yd splits were kept. Fills a few at a
+ * time with each person's own token. A swim Strava has nothing for gets [] so
+ * it is not asked about again; a failed request is left for next time.
+ */
+export async function backfillSwimHundreds(): Promise<number> {
+  const rows = await pool.query(
+    `SELECT w.id, w.file_name, t.athlete_id FROM workouts w
+       JOIN strava_tokens t ON t.name = w.name
+      WHERE w.activity = 'swim' AND w.file_name LIKE 'strava-%' AND w.hundred_splits IS NULL
+      ORDER BY w.workout_date DESC LIMIT 30`
+  );
+  let filled = 0;
+  const tokens = new Map<string, StravaToken>();
+  for (const r of rows.rows) {
+    let token = tokens.get(r.athlete_id);
+    if (!token) {
+      const t = await getTokenByAthleteId(r.athlete_id);
+      if (!t) continue;
+      token = await refreshIfNeeded(t);
+      tokens.set(r.athlete_id, token);
+    }
+    const streams = await streamsFor(String(r.file_name).slice('strava-'.length), token.access_token);
+    if (!streams) continue;
+    const splits = streams === 'gone' ? [] : splitsFromStreams(streams, HUNDRED_YD_M);
+    await pool.query('UPDATE workouts SET hundred_splits = $1 WHERE id = $2', [JSON.stringify(splits), r.id]);
+    filled++;
+  }
+  if (filled) console.log(`[strava] 100 yd splits for ${filled} swims`);
+  return filled;
+}
+
+let swimBackfillStarted = false;
+/** Once per server start, in the background. Costs one small query when nothing is left. */
+export function backfillSwimHundredsOnce() {
+  if (swimBackfillStarted) return;
+  swimBackfillStarted = true;
+  void backfillSwimHundreds().catch((err) => console.error('[strava] swim splits backfill error:', err));
 }
 
 /**
@@ -306,11 +363,16 @@ export async function importStravaActivity(athleteId: string, activityId: string
     }
   }
 
-  const mile_splits = await mileSplitsFor(activityId, token.access_token);
+  const streams = await streamsFor(activityId, token.access_token);
+  const got = streams && streams !== 'gone' ? streams : null;
+  const mileList = got ? splitsFromStreams(got, MILE_M) : [];
+  const mile_splits = mileList.length > 0 ? mileList : null;
+  // Swims also keep 100 yd splits, for pace per 100 and the fastest 100
+  const hundred_splits = activity === 'swim' && got ? splitsFromStreams(got, HUNDRED_YD_M) : null;
 
   await pool.query(
-    `INSERT INTO workouts (name, file_name, file_type, workout_date, duration_s, distance_m, avg_speed_ms, max_speed_ms, avg_hr, max_hr, calories, mile_splits, activity, location, ocean)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+    `INSERT INTO workouts (name, file_name, file_type, workout_date, duration_s, distance_m, avg_speed_ms, max_speed_ms, avg_hr, max_hr, calories, mile_splits, activity, location, ocean, hundred_splits)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
     [
       token.name,
       `strava-${activityId}`,
@@ -332,6 +394,7 @@ export async function importStravaActivity(athleteId: string, activityId: string
       activity !== 'swim' ? null
         : Array.isArray(act.start_latlng) && act.start_latlng.length === 2 ? true
         : act.trainer ? false : null,
+      hundred_splits ? JSON.stringify(hundred_splits) : null,
     ]
   );
 

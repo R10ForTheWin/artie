@@ -400,6 +400,8 @@ const SETUP_SQL = `
     -- Ocean when: a Garmin open water file, Strava GPS (pool swims have none,
     -- set on import), or a location like a beach. Reggie's are pool swims.
     ALTER TABLE workouts ADD COLUMN IF NOT EXISTS ocean BOOLEAN;
+    -- Seconds per 100 yd from Strava's streams, swims only. [] = looked, none to be had.
+    ALTER TABLE workouts ADD COLUMN IF NOT EXISTS hundred_splits JSONB;
     CREATE OR REPLACE FUNCTION fill_ocean() RETURNS trigger AS $fn$
     BEGIN
       IF NEW.activity = 'swim' AND NEW.ocean IS NULL THEN

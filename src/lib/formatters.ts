@@ -52,6 +52,29 @@ export function formatPace(secondsPerMile: number | null): string {
   return `${m}:${s} /mi`;
 }
 
+/** Swim pace, in seconds per 100 yards. */
+export function formatSwimPace(secondsPer100yd: number | null): string {
+  if (!secondsPer100yd) return '—';
+  const m = Math.floor(secondsPer100yd / 60);
+  const s = Math.round(secondsPer100yd % 60).toString().padStart(2, '0');
+  return `${m}:${s} /100yd`;
+}
+
+export const HUNDRED_YD_M = 91.44;
+
+/** Average seconds per 100 yd: Strava's moving speed when there is one, else time over distance. */
+export function swimPacePer100(w: { avg_speed_ms: number | null; duration_s?: number | null; distance_m: number | null }): number | null {
+  if (w.avg_speed_ms) return HUNDRED_YD_M / w.avg_speed_ms;
+  if (w.duration_s && w.distance_m) return (w.duration_s * HUNDRED_YD_M) / w.distance_m;
+  return null;
+}
+
+/** Fastest 100 yd. Splits under 1:00 are GPS jumps, not swimming. */
+export function fastestHundred(splits: number[] | null | undefined): number | null {
+  const real = (splits ?? []).filter((s) => s >= 60);
+  return real.length ? Math.min(...real) : null;
+}
+
 export function formatDate(iso: string): string {
   const [year, month, day] = iso.split('T')[0].split('-').map(Number);
   return new Date(year, month - 1, day).toLocaleDateString('en-US', {

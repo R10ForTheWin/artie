@@ -14,7 +14,7 @@ export async function GET() {
   // single workout's page loads its own.
   const result = await pool.query(
     `SELECT id, name, workout_date, distance_m, duration_s, avg_speed_ms, max_speed_ms, avg_hr, max_hr,
-            calories, location, mile_splits, file_name, file_type, source, is_race, activity,
+            calories, location, mile_splits, hundred_splits, file_name, file_type, source, is_race, activity,
             hide_from_chart, ocean, avg_temp_c, created_at
        FROM workouts ORDER BY workout_date DESC`
   );

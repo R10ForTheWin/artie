@@ -2,7 +2,7 @@
 
 import { Fragment, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { formatDate, formatActivityDistance, formatPace } from '@/lib/formatters';
+import { formatDate, formatActivityDistance, formatPace, formatSwimPace, swimPacePer100, fastestHundred } from '@/lib/formatters';
 import { ACTIVITY_COLORS, ACTIVITY_LABELS, OCEAN_SWIM_COLOR, type Activity } from '@/lib/activity';
 
 interface Workout {
@@ -14,6 +14,7 @@ interface Workout {
   avg_speed_ms: number | null;
   location: string | null;
   mile_splits: number[] | null;
+  hundred_splits?: number[] | null;
   file_name: string;
   file_type: string;
   is_race: boolean | null;
@@ -141,7 +142,7 @@ export default function WorkoutTable({ workouts, raceDates = new Set(), showHint
                       <th className={th}>Type</th>
                       <th className={`${th} sm:hidden`}></th>
                       <th className={`${th} hidden sm:table-cell`}>Pace</th>
-                      <th className={`${th} hidden sm:table-cell`}>Fastest Mi</th>
+                      <th className={`${th} hidden sm:table-cell`}>Fastest</th>
                       <th className={`${th} hidden sm:table-cell`}>Location</th>
                       <th className={`${th} hidden sm:table-cell`}>Source</th>
                       <th className={`${th} hidden sm:table-cell`}></th>
@@ -193,8 +194,8 @@ export default function WorkoutTable({ workouts, raceDates = new Set(), showHint
                           )}
                           <span aria-hidden="true" className="text-navy opacity-40 font-bold">›</span>
                         </td>
-                        <td className={`${td} text-navy opacity-70 whitespace-nowrap hidden sm:table-cell`}>{formatPace(w.avg_speed_ms ? 1609.344 / w.avg_speed_ms : null)}</td>
-                        <td className={`${td} text-navy opacity-70 whitespace-nowrap hidden sm:table-cell`}>{formatPace(fastestMile(w.mile_splits))}</td>
+                        <td className={`${td} text-navy opacity-70 whitespace-nowrap hidden sm:table-cell`}>{w.activity === 'swim' ? formatSwimPace(swimPacePer100(w)) : formatPace(w.avg_speed_ms ? 1609.344 / w.avg_speed_ms : null)}</td>
+                        <td className={`${td} text-navy opacity-70 whitespace-nowrap hidden sm:table-cell`}>{w.activity === 'swim' ? formatSwimPace(fastestHundred(w.hundred_splits)) : formatPace(fastestMile(w.mile_splits))}</td>
                         <td className={`${td} text-navy opacity-60 italic hidden sm:table-cell max-w-[100px] truncate`}>{w.location || '—'}</td>
                         <td className={`${td} hidden sm:table-cell`} title={source.title}>
                           <span className="text-xs font-bold uppercase tracking-wide opacity-50">{source.label}</span>

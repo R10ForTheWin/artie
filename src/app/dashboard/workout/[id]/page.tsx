@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { pool, initSchema } from '@/lib/db';
-import { formatDate, formatActivityDistance, formatDuration, formatSpeed, formatPace } from '@/lib/formatters';
+import { formatDate, formatActivityDistance, formatDuration, formatSpeed, formatPace, formatSwimPace, swimPacePer100, fastestHundred } from '@/lib/formatters';
 import StripeBar from '@/components/StripeBar';
 import WorkoutEditForm from '@/components/WorkoutEditForm';
 import RouteMap from '@/components/RouteMap';
@@ -22,6 +22,7 @@ interface Workout {
   avg_hr: number | null;
   location: string | null;
   mile_splits: number[] | null;
+  hundred_splits: number[] | null;
   mile_bearings: number[] | null;
   map_image_url: string | null;
   map_svg: string | null;
@@ -90,7 +91,10 @@ export default async function WorkoutDetailPage({ params, searchParams }: { para
     { label: 'Distance', value: formatActivityDistance(w.distance_m, w.activity) },
     { label: 'Duration', value: formatDuration(w.duration_s) },
     { label: 'Avg Speed', value: formatSpeed(w.avg_speed_ms) },
-    { label: 'Pace', value: formatPace(w.avg_speed_ms ? 1609.344 / w.avg_speed_ms : null) },
+    isSwim
+      ? { label: 'Pace', value: formatSwimPace(swimPacePer100(w)) }
+      : { label: 'Pace', value: formatPace(w.avg_speed_ms ? 1609.344 / w.avg_speed_ms : null) },
+    ...(isSwim && fastestHundred(w.hundred_splits) ? [{ label: 'Fastest 100', value: formatSwimPace(fastestHundred(w.hundred_splits)) }] : []),
   ];
 
   // Extra numbers read off Garmin screenshots; each shows only when present

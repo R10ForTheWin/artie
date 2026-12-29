@@ -7,6 +7,7 @@ import MileageChart from '@/components/MileageChart';
 import WorkoutTable from '@/components/WorkoutTable';
 import StripeBar from '@/components/StripeBar';
 import type { Activity } from '@/lib/activity';
+import { backfillSwimHundredsOnce } from '@/lib/strava';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,7 @@ interface Workout {
   calories: number | null;
   location: string | null;
   mile_splits: number[] | null;
+  hundred_splits: number[] | null;
   file_name: string;
   file_type: string;
   is_race: boolean | null;
@@ -30,11 +32,12 @@ interface Workout {
 
 export default async function DashboardPage() {
   await initSchema();
+  backfillSwimHundredsOnce();
   // Only the columns the chart and list use. SELECT * also pulled every map
   // drawing, which the list never shows, and read them all from disk each visit.
   const workoutsResult = await pool.query(
     `SELECT id, name, workout_date, distance_m, duration_s, avg_speed_ms, calories, location,
-            mile_splits, file_name, file_type, is_race, activity, hide_from_chart, ocean
+            mile_splits, hundred_splits, file_name, file_type, is_race, activity, hide_from_chart, ocean
        FROM workouts ORDER BY workout_date DESC`
   );
   const teammateOrder = Object.fromEntries(TEAMMATES.map((t, i) => [t, i]));
