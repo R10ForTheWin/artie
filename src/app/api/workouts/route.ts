@@ -10,7 +10,14 @@ import { isActivity, classifyActivity, type Activity } from '@/lib/activity';
 
 export async function GET() {
   await initSchema();
-  const result = await pool.query('SELECT * FROM workouts ORDER BY workout_date DESC');
+  // Maps and bearings are left out: they are the bulk of each row, and a
+  // single workout's page loads its own.
+  const result = await pool.query(
+    `SELECT id, name, workout_date, distance_m, duration_s, avg_speed_ms, max_speed_ms, avg_hr, max_hr,
+            calories, location, mile_splits, file_name, file_type, source, is_race, activity,
+            hide_from_chart, ocean, avg_temp_c, created_at
+       FROM workouts ORDER BY workout_date DESC`
+  );
   return NextResponse.json(result.rows);
 }
 

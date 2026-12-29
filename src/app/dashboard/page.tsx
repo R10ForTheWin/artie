@@ -30,7 +30,13 @@ interface Workout {
 
 export default async function DashboardPage() {
   await initSchema();
-  const workoutsResult = await pool.query('SELECT * FROM workouts ORDER BY workout_date DESC');
+  // Only the columns the chart and list use. SELECT * also pulled every map
+  // drawing, which the list never shows, and read them all from disk each visit.
+  const workoutsResult = await pool.query(
+    `SELECT id, name, workout_date, distance_m, duration_s, avg_speed_ms, calories, location,
+            mile_splits, file_name, file_type, is_race, activity, hide_from_chart, ocean
+       FROM workouts ORDER BY workout_date DESC`
+  );
   const teammateOrder = Object.fromEntries(TEAMMATES.map((t, i) => [t, i]));
   const workouts = (workoutsResult.rows as Workout[]).sort((a, b) => {
     if (b.workout_date !== a.workout_date) return b.workout_date.localeCompare(a.workout_date);
