@@ -8,6 +8,7 @@ import WorkoutTable from '@/components/WorkoutTable';
 import StripeBar from '@/components/StripeBar';
 import type { Activity } from '@/lib/activity';
 import { backfillSwimHundredsOnce } from '@/lib/strava';
+import { weeklyPaddleMiles } from '@/lib/weekly';
 
 export const dynamic = 'force-dynamic';
 
@@ -95,7 +96,9 @@ export default async function DashboardPage() {
     const paddleMiles = Object.values(mileageMap).reduce((a, b) => a + b, 0);
     const swimMiles = Object.values(swimMap).reduce((a, b) => a + b, 0);
 
-    return { season, data, paddleMiles, swimMiles };
+    const weekly = weeklyPaddleMiles(workouts, roster, season);
+
+    return { season, data, paddleMiles, swimMiles, weekly };
   });
 
 
@@ -128,7 +131,7 @@ export default async function DashboardPage() {
         {/* Each season's chart heads its own months, newest first. Anything
             older than the oldest season stays with that last section. */}
         <div className="space-y-10">
-          {seasons.map(({ season, data }, i) => {
+          {seasons.map(({ season, data, weekly }, i) => {
             const isLast = i === seasons.length - 1;
             const inSeason = workouts.filter((w) => {
               const d = w.workout_date.slice(0, 10);
@@ -141,6 +144,7 @@ export default async function DashboardPage() {
                   title={season.label}
                   showSwims={season.showSwims}
                   defaultOpen={i === 0}
+                  weekly={weekly}
                 />
                 {inSeason.length > 0 && <WorkoutTable workouts={inSeason} raceDates={raceDates} showHint={i === 0} />}
               </section>

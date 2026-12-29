@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LabelList } from 'recharts';
 import { ACTIVITY_COLORS, ACTIVITY_LABELS, OCEAN_SWIM_COLOR } from '@/lib/activity';
+import type { WeeklyPoint } from '@/lib/weekly';
+import WeeklyTrendChart from './WeeklyTrendChart';
 
 interface Props {
   /** swimMiles is every swim; oceanSwimMiles is the ocean part of it. */
@@ -13,6 +15,8 @@ interface Props {
   showSwims?: boolean;
   /** Past seasons collapse by default, the same way past months do in the workout table. */
   defaultOpen?: boolean;
+  /** Weekly paddle miles for the trend view; without it there is no toggle. */
+  weekly?: WeeklyPoint[];
 }
 
 // One line per activity. The swim line is two segments: ocean first, nearest
@@ -24,8 +28,9 @@ const SWIMS: Segment[] = [
   { key: 'otherSwimMiles', name: 'Pool swim', color: ACTIVITY_COLORS.swim, stack: 'swim', last: true },
 ];
 
-export default function MileageChart({ data, title, subtitle, showSwims = false, defaultOpen = true }: Props) {
+export default function MileageChart({ data, title, subtitle, showSwims = false, defaultOpen = true, weekly }: Props) {
   const [open, setOpen] = useState(defaultOpen);
+  const [view, setView] = useState<'totals' | 'weekly'>('totals');
   const series = showSwims ? [PADDLE, ...SWIMS] : [PADDLE];
   // A leaderboard: one row per person, most miles on top. Rows stack downward,
   // so a bigger crew makes the chart taller instead of crushing names together.
@@ -65,6 +70,26 @@ export default function MileageChart({ data, title, subtitle, showSwims = false,
 
       {open && (
       <div className="px-6 pb-6">
+      {weekly && !isEmpty && (
+        <div className="inline-flex mb-4 border-2 border-navy/20 rounded-lg overflow-hidden" role="tablist">
+          {(['totals', 'weekly'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              aria-selected={view === v}
+              onClick={() => setView(v)}
+              className={`px-3 py-1.5 text-[11px] font-black uppercase tracking-wider transition-colors ${view === v ? 'bg-navy text-white' : 'text-navy hover:bg-cream-light'}`}
+            >
+              {v === 'totals' ? 'Totals' : 'Weekly'}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {weekly && view === 'weekly' && !isEmpty ? (
+        <WeeklyTrendChart points={weekly} roster={data.map((d) => d.name)} />
+      ) : (<>
       {/* Plain HTML legend — recharts' <Legend> reserves a fixed height and
           overlaps the plot when it wraps on a narrow screen. */}
       {showSwims && !isEmpty && (
@@ -139,6 +164,7 @@ export default function MileageChart({ data, title, subtitle, showSwims = false,
           </BarChart>
         </ResponsiveContainer>
       )}
+      </>)}
       </div>
       )}
     </div>
